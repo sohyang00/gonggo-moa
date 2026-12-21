@@ -1,0 +1,211 @@
+"""잡알리오(재정경제부 공공기관 채용정보 API)에서 진행 중인 전산·ICT 공고를 읽어 엑셀로 저장한다.
+
+정규직·무기계약직·채용형 인턴을 하나라도 뽑는 공고만 남긴다.
+
+사용법
+  python alio.py          위 조건의 전산·ICT 공고만 저장
+  python alio.py --all    진행 중인 공고 전부 저장
+  python alio.py --raw    첫 번째 공고의 원본 필드 출력 (필드 이름 확인용)
+
+인증키는 환경변수 ALIO_SERVICE_KEY 또는 같은 폴더의 .env 파일에서 읽는다.
+"""
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Font
+
+BASE_URL = "https://apis.data.go.kr/1051000/recruitment"
+HERE = Path(__file__).resolve().parent
+OUTPUT = HERE / "alio_채용공고.xlsx"
+
+NCS_KEYWORD = "정보통신"
+TITLE_KEYWORDS = ("전산", "ICT", "정보보안", "정보보호", "정보통신")
+HIRE_TYPES = {"정규직", "무기계약직", "청년인턴(채용형)"}
+REGION_PRIORITY = ("서울", "원주", "대전", "강원")
+
+# 응답 항목의 필드 이름. 인증키로 실제 응답을 받으면 --raw 로 대조할 것.
+F_ID = "recrutPblntSn"
+F_INST = "instNm"
+F_TITLE = "recrutPbancTtl"
+F_NCS = "ncsCdNmLst"
+F_REGION = "workRgnNmLst"
+F_HIRE = "hireTypeNmLst"
+F_CAREER = "recrutSeNm"
+F_EDU = "acbgCondNmLst"
+F_COUNT = "recrutNope"
+F_BEGIN = "pbancBgngYmd"
+F_END = "pbancEndYmd"
+F_PREFER = "prefCondCn"
+F_URL = "srcUrl"
+REQUIRED = (F_ID, F_INST, F_TITLE, F_NCS, F_REGION, F_HIRE, F_END)
+
+
+class AlioError(Exception):
+    pass
+
+
+def load_key():
+    key = os.environ.get("ALIO_SERVICE_KEY", "").strip()
+    env_file = HERE / ".env"
+    if not key and env_file.exists():
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            name, sep, value = line.partition("=")
+            if sep and name.strip() == "ALIO_SERVICE_KEY":
+                key = value.strip().strip("\"'")
+    if not key:
+        raise AlioError("인증키가 없습니다. job-crawler/.env 에 ALIO_SERVICE_KEY=발급받은키 를 넣으세요.")
+    # 포털은 인코딩 키와 디코딩 키를 둘 다 주므로, 어느 쪽을 넣어도 되게 한 번 푼다.
+    return urllib.parse.unquote(key)
+
+
+def fetch_page(key, page, rows):
+    query = urllib.parse.urlencode(
+        {"serviceKey": key, "resultType": "json", "ongoingYn": "Y", "pageNo": page, "numOfRows": rows}
+    )
+    try:
+        with urllib.request.urlopen(f"{BASE_URL}/list?{query}", timeout=30) as response:
+            body = response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")
+        raise AlioError(f"API 호출 실패 (HTTP {error.code})\n{detail[:500]}") from None
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise AlioError(f"API에 접속하지 못했습니다: {error}") from None
+
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        raise AlioError(f"JSON이 아닌 응답을 받았습니다.\n{body[:500]}") from None
+    if not isinstance(data, dict) or not isinstance(data.get("result"), list):
+        raise AlioError(f"예상과 다른 응답 구조입니다.\n{body[:500]}")
+    return data
+
+
+def fetch_all(key, rows=100, fetch=fetch_page):
+    items, page = [], 1
+    while True:
+        data = fetch(key, page, rows)
+        batch = data["result"]
+        items.extend(batch)
+        total = int(data.get("totalCount") or 0)
+        if not batch or len(items) >= total:
+            return items
+        page += 1
+
+
+def check_fields(items):
+    if not items:
+        return
+    missing = [name for name in REQUIRED if name not in items[0]]
+    if missing:
+        raise AlioError(
+            f"응답에 없는 필드: {', '.join(missing)}\n실제 필드: {', '.join(items[0])}"
+        )
+
+
+def is_ict(item):
+    title = str(item.get(F_TITLE) or "").upper()
+    return NCS_KEYWORD in str(item.get(F_NCS) or "") or any(word in title for word in TITLE_KEYWORDS)
+
+
+def is_wanted_hire(item):
+    # "비정규직"에 "정규직"이 들어 있으므로 부분 문자열이 아니라 항목 단위로 비교한다.
+    types = str(item.get(F_HIRE) or "").split(",")
+    return any(name.strip() in HIRE_TYPES for name in types)
+
+
+def region_rank(item):
+    regions = str(item.get(F_REGION) or "")
+    for rank, name in enumerate(REGION_PRIORITY):
+        if name in regions:
+            return rank
+    return len(REGION_PRIORITY)
+
+
+def parse_date(value):
+    text = str(value or "").replace("-", "")
+    try:
+        return dt.datetime.strptime(text, "%Y%m%d").date()
+    except ValueError:
+        return None
+
+
+def sort_key(item):
+    return region_rank(item), parse_date(item.get(F_END)) or dt.date.max
+
+
+def save(items, path, today):
+    columns = [
+        ("마감일", None, 12), ("D-day", None, 8), ("기관", F_INST, 24), ("공고명", F_TITLE, 60),
+        ("근무지", F_REGION, 18), ("고용형태", F_HIRE, 16), ("채용구분", F_CAREER, 12),
+        ("학력", F_EDU, 16), ("인원", F_COUNT, 7), ("직무분야", F_NCS, 30),
+        ("시작일", F_BEGIN, 12), ("우대조건", F_PREFER, 50), ("링크", F_URL, 50),
+    ]
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "진행중"
+    sheet.append([title for title, _, _ in columns])
+    for item in items:
+        end = parse_date(item.get(F_END))
+        row = [end, (end - today).days if end else None]
+        row += [item.get(field) for _, field, _ in columns[2:]]
+        sheet.append(row)
+        current = sheet.max_row
+        sheet.cell(current, 1).number_format = "yyyy-mm-dd"
+        link = sheet.cell(current, len(columns))
+        if str(link.value or "").startswith(("http://", "https://")):
+            link.hyperlink = link.value
+            link.style = "Hyperlink"
+        # 외부에서 받은 문자열이 '='로 시작해도 수식으로 실행되지 않게 한다.
+        for cell in sheet[current]:
+            if cell.data_type == "f":
+                cell.data_type = "s"
+    for index, (_, _, width) in enumerate(columns):
+        sheet.column_dimensions[sheet.cell(1, index + 1).column_letter].width = width
+        sheet.cell(1, index + 1).font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    book.save(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="잡알리오 채용공고 수집")
+    parser.add_argument("--all", action="store_true", help="직무·고용형태 필터 없이 전부 저장")
+    parser.add_argument("--raw", action="store_true", help="첫 번째 공고의 원본 필드 출력")
+    args = parser.parse_args()
+    if sys.stdout is None:
+        # 작업 스케줄러가 pythonw로 실행하면 화면이 없으므로 결과를 로그 파일에 남긴다.
+        sys.stdout = sys.stderr = open(HERE / "alio.log", "a", encoding="utf-8", buffering=1)
+        print(f"--- {dt.datetime.now():%Y-%m-%d %H:%M}")
+    sys.stdout.reconfigure(encoding="utf-8")
+
+    try:
+        key = load_key()
+        if args.raw:
+            print(json.dumps(fetch_page(key, 1, 1)["result"], ensure_ascii=False, indent=2))
+            return 0
+        items = fetch_all(key)
+        check_fields(items)
+        picked = sorted((i for i in items if args.all or (is_ict(i) and is_wanted_hire(i))), key=sort_key)
+        save(picked, OUTPUT, dt.date.today())
+    except PermissionError:
+        print(f"{OUTPUT.name} 파일이 열려 있으면 닫고 다시 실행하세요.", file=sys.stderr)
+        return 1
+    except AlioError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    print(f"진행 중 공고 {len(items)}건 중 {len(picked)}건 저장: {OUTPUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
