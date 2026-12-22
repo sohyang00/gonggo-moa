@@ -23,6 +23,8 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
+import mailer
+
 BASE_URL = "https://apis.data.go.kr/1051000/recruitment"
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "alio_채용공고.xlsx"
@@ -176,6 +178,11 @@ def save(items, path, today):
     book.save(path)
 
 
+def to_mail(item):
+    return {"id": item.get(F_ID), "company": item.get(F_INST), "title": item.get(F_TITLE),
+            "region": item.get(F_REGION), "deadline": parse_date(item.get(F_END)), "url": item.get(F_URL)}
+
+
 def main():
     parser = argparse.ArgumentParser(description="잡알리오 채용공고 수집")
     parser.add_argument("--all", action="store_true", help="직무·고용형태 필터 없이 전부 저장")
@@ -204,6 +211,12 @@ def main():
         return 1
 
     print(f"진행 중 공고 {len(items)}건 중 {len(picked)}건 저장: {OUTPUT}")
+    if not args.all:
+        try:
+            print(mailer.notify("잡알리오", [to_mail(i) for i in picked], dt.date.today()))
+        except mailer.MailError as error:
+            print(error, file=sys.stderr)
+            return 1
     return 0
 
 

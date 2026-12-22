@@ -1,4 +1,5 @@
 .env
 *.log
 *.xlsx
+seen_*.json
 __pycache__/

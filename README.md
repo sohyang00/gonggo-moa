@@ -28,4 +28,17 @@ python alio.py
 python saramin.py
 ```
 
+## 새 공고 메일 (선택)
+
+`.env`에 아래 항목을 넣으면 처음 보는 공고만 메일로 보냅니다. 비워 두면 메일을 보내지 않습니다.
+
+```
+MAIL_ADDRESS=
+MAIL_APP_PASSWORD=
+MAIL_TO=
+```
+
+gmail 또는 naver 계정과 앱 비밀번호를 사용합니다. `MAIL_TO`를 비우면 보내는 계정으로 받습니다.
+`python mailer.py`로 시험 메일을 보낼 수 있습니다.
+
 공고 데이터 출처: 잡알리오(공공기관 채용정보), 사람인.

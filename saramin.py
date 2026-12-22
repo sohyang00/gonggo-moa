@@ -24,6 +24,8 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
+import mailer
+
 API_URL = "https://oapi.saramin.co.kr/job-search"
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "saramin_채용공고.xlsx"
@@ -182,6 +184,12 @@ def save(items, path, today):
     book.save(path)
 
 
+def to_mail(item):
+    return {"id": item.get("id"), "company": pick(item, "company", "detail", "name"),
+            "title": pick(item, "position", "title"), "region": pick(item, "position", "location", "name"),
+            "deadline": deadline(item) or pick(item, "close-type", "name"), "url": item.get("url")}
+
+
 def main():
     parser = argparse.ArgumentParser(description="사람인 채용공고 수집")
     parser.add_argument("--raw", action="store_true", help="첫 번째 공고의 원본 응답 출력")
@@ -210,6 +218,11 @@ def main():
     if len(items) < total:
         print(f"주의: 전체 {total}건 중 최신 {len(items)}건만 읽었습니다.")
     print(f"검색 결과 {len(items)}건 중 {len(picked)}건 저장: {OUTPUT}")
+    try:
+        print(mailer.notify("사람인", [to_mail(i) for i in picked], dt.date.today()))
+    except mailer.MailError as error:
+        print(error, file=sys.stderr)
+        return 1
     return 0
 
 
