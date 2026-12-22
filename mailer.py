@@ -4,8 +4,11 @@
   MAIL_ADDRESS       보내는 계정 (gmail 또는 naver)
   MAIL_APP_PASSWORD  메일 서비스에서 발급한 앱 비밀번호
   MAIL_TO            받는 주소 (비우면 MAIL_ADDRESS)
+  SPEC_FILE          자격사항 표가 있는 마크다운 파일 경로 (선택)
 
 보낸 공고 번호는 seen_<출처>.json 에 적어 두고 다시 보내지 않는다.
+
+같은 폴더의 spec.txt 에 내 스펙을 적으면 우대조건에 언급된 항목이 많은 공고부터 보낸다.
 
   python mailer.py   설정 확인용 시험 메일 보내기
 """
@@ -36,7 +39,7 @@ def load_settings():
             name, sep, value = line.partition("=")
             if sep:
                 values[name.strip()] = value.strip().strip("\"'")
-    for name in ("MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO", "MAIL_HOST"):
+    for name in ("MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO", "MAIL_HOST", "SPEC_FILE"):
         if os.environ.get(name):
             values[name] = os.environ[name].strip()
     return values
@@ -71,17 +74,70 @@ def describe(job, today):
     return f"{end:%m/%d} 마감 (D-{days})" if days > 0 else f"{end:%m/%d} 마감 (오늘)"
 
 
-def compose(source, jobs, today):
+def load_spec(folder=HERE):
+    """spec.txt 의 '이름 = 키워드, 키워드' 줄을 읽는다. 키워드가 없으면 이름으로 찾는다."""
+    path = folder / "spec.txt"
+    if not path.exists():
+        return []
+    spec = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, _, words = line.partition("=")
+        name = name.strip()
+        keywords = [w.strip().casefold() for w in words.split(",") if w.strip()]
+        if name:
+            spec.append((name, keywords or [name.casefold()]))
+    return spec
+
+
+def load_table(path):
+    """자격사항 마크다운 표에서 이름이 적힌 줄만 읽는다. 열: 이름 | ... | 찾을 단어"""
+    spec = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        name = cells[0]
+        if not name or name == "이름" or not name.strip("-: "):
+            continue
+        words = cells[-1] if len(cells) > 1 else ""
+        keywords = [w.strip().casefold() for w in words.split(",") if w.strip()]
+        spec.append((name, keywords or [name.casefold()]))
+    return spec
+
+
+def matched(job, spec):
+    text = str(job.get("prefer") or "").casefold()
+    return [name for name, keywords in spec if any(word in text for word in keywords)]
+
+
+def details(job, spec):
+    rows = [(label, str(job[key])) for label, key in
+            (("직무분야", "field"), ("고용형태", "hire"), ("채용구분", "career")) if job.get(key)]
+    if spec and "prefer" in job:
+        found = matched(job, spec)
+        rows.append(("우대 해당", f"{len(found)}개: {', '.join(found)}" if found else "확인된 항목 없음"))
+    return rows
+
+
+def compose(source, jobs, today, spec=()):
+    # 우대조건이 많이 겹치는 공고를 앞에 둔다. 개수가 같으면 원래 순서를 유지한다.
+    jobs = sorted(jobs, key=lambda job: -len(matched(job, spec)))
     lines, blocks = [], []
     for job in jobs:
         when, url = describe(job, today), str(job.get("url") or "")
-        lines.append(f"[{when}] {job['company']} - {job['title']} ({job.get('region') or ''})\n{url}")
+        rows = details(job, spec)
+        extra = "".join(f"{label}: {value}\n" for label, value in rows)
+        lines.append(f"[{when}] {job['company']} - {job['title']} ({job.get('region') or ''})\n{extra}{url}")
+        extra_html = "".join(f"<br>{label}: {html.escape(value)}" for label, value in rows)
         title = html.escape(str(job["title"]))
         if url.startswith(("http://", "https://")):
             title = f'<a href="{html.escape(url)}">{title}</a>'
         blocks.append(
             f"<p><b>{html.escape(str(job['company']))}</b> · {html.escape(when)}<br>{title}<br>"
-            f"<span style='color:#666'>{html.escape(str(job.get('region') or ''))}</span></p>"
+            f"<span style='color:#666'>{html.escape(str(job.get('region') or ''))}{extra_html}</span></p>"
         )
     subject = f"[공고모아] {source} 새 공고 {len(jobs)}건"
     return subject, "\n\n".join(lines), "".join(blocks)
@@ -99,10 +155,17 @@ def notify(source, jobs, today, smtp=smtplib.SMTP_SSL, settings=None, folder=HER
     if not new:
         return "새 공고가 없어 메일을 보내지 않았습니다."
 
-    send(settings, *compose(source, new, today), smtp=smtp)
+    spec, warning = load_spec(folder), ""
+    table = settings.get("SPEC_FILE")
+    if table:
+        if Path(table).is_file():
+            spec += load_table(Path(table))
+        else:
+            warning = " (SPEC_FILE 을 찾지 못해 자격사항은 반영하지 않았습니다.)"
+    send(settings, *compose(source, new, today, spec), smtp=smtp)
     seen.update(str(job["id"]) for job in new)
     seen_file.write_text(json.dumps(sorted(seen)), encoding="utf-8")
-    return f"새 공고 {len(new)}건을 메일로 보냈습니다."
+    return f"새 공고 {len(new)}건을 메일로 보냈습니다.{warning}"
 
 
 def main():

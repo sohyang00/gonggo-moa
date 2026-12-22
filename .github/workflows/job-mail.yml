@@ -1,0 +1,47 @@
+name: 채용공고 메일
+
+on:
+  schedule:
+    - cron: "47 23 * * *"   # UTC 23:47 = 한국시간 08:47
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: job-mail
+
+jobs:
+  alio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install openpyxl
+      # 이미 보낸 공고 번호를 다음 실행으로 넘긴다.
+      - uses: actions/cache@v4
+        with:
+          path: seen_*.json
+          key: seen-${{ github.run_id }}
+          restore-keys: seen-
+      - name: 잡알리오 수집 후 메일 보내기
+        env:
+          ALIO_SERVICE_KEY: ${{ secrets.ALIO_SERVICE_KEY }}
+          MAIL_ADDRESS: ${{ secrets.MAIL_ADDRESS }}
+          MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          SPEC_TABLE: ${{ secrets.SPEC_TABLE }}
+        run: |
+          if [ -z "$MAIL_ADDRESS" ] || [ -z "$MAIL_APP_PASSWORD" ]; then
+            echo "메일 설정 Secret 이 없습니다."; exit 1
+          fi
+          if [ -n "$SPEC_TABLE" ]; then
+            printf '%s\n' "$SPEC_TABLE" > "$RUNNER_TEMP/spec.md"
+            export SPEC_FILE="$RUNNER_TEMP/spec.md"
+          fi
+          python alio.py
