@@ -181,7 +181,7 @@ def save(items, path, today):
 def to_mail(item):
     return {"id": item.get(F_ID), "company": item.get(F_INST), "title": item.get(F_TITLE),
             "region": item.get(F_REGION), "deadline": parse_date(item.get(F_END)), "url": item.get(F_URL),
-            "field": item.get(F_NCS), "hire": item.get(F_HIRE), "career": item.get(F_CAREER),
+            "field": NCS_KEYWORD if NCS_KEYWORD in str(item.get(F_NCS) or "") else "정보통신 표기 없음 (공고명으로 선정)", "hire": item.get(F_HIRE), "career": item.get(F_CAREER),
             "prefer": item.get(F_PREFER)}
 
 
