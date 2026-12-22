@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "alio_채용공고.xlsx"
 
 NCS_KEYWORD = "정보통신"
-TITLE_KEYWORDS = ("전산", "ICT", "정보보안", "정보보호", "정보통신")
+TITLE_KEYWORDS = ("전산", "ICT", "정보보안", "정보보호", "정보통신", "소프트웨어", "데이터", "정보화")
 HIRE_TYPES = {"정규직", "무기계약직", "청년인턴(채용형)"}
 REGION_PRIORITY = ("서울", "원주", "대전", "강원")
 
