@@ -12,9 +12,11 @@
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -69,18 +71,27 @@ def load_key():
     return urllib.parse.unquote(key)
 
 
+def read_url(url, waits=(10, 30, 60)):
+    """서버가 연결을 끊거나 5xx를 돌려주면 잠시 뒤 다시 시도한다."""
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or wait is None:
+                detail = error.read().decode("utf-8", "replace")
+                raise AlioError(f"API 호출 실패 (HTTP {error.code})\n{detail[:500]}") from None
+        except (OSError, http.client.HTTPException) as error:
+            if wait is None:
+                raise AlioError(f"API에 접속하지 못했습니다: {error}") from None
+        time.sleep(wait)
+
+
 def fetch_page(key, page, rows):
     query = urllib.parse.urlencode(
         {"serviceKey": key, "resultType": "json", "ongoingYn": "Y", "pageNo": page, "numOfRows": rows}
     )
-    try:
-        with urllib.request.urlopen(f"{BASE_URL}/list?{query}", timeout=30) as response:
-            body = response.read().decode("utf-8")
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")
-        raise AlioError(f"API 호출 실패 (HTTP {error.code})\n{detail[:500]}") from None
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise AlioError(f"API에 접속하지 못했습니다: {error}") from None
+    body = read_url(f"{BASE_URL}/list?{query}")
 
     try:
         data = json.loads(body)

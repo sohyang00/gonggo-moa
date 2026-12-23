@@ -1,4 +1,4 @@
-"""처음 보는 공고만 골라 메일로 보낸다.
+"""처음 보는 공고만 골라 메일로 보낸다. 새 공고가 없으면 없다고 알린다.
 
 설정은 환경변수 또는 같은 폴더의 .env 파일에서 읽는다.
   MAIL_ADDRESS       보내는 계정 (gmail 또는 naver)
@@ -153,7 +153,9 @@ def notify(source, jobs, today, smtp=smtplib.SMTP_SSL, settings=None, folder=HER
     seen = set(json.loads(seen_file.read_text(encoding="utf-8"))) if seen_file.exists() else set()
     new = [job for job in jobs if str(job["id"]) not in seen]
     if not new:
-        return "새 공고가 없어 메일을 보내지 않았습니다."
+        notice = "오늘은 새로 올라온 채용공고가 없었습니다."
+        send(settings, f"[공고모아] {source} 오늘 새 공고 없음", notice, f"<p>{notice}</p>", smtp=smtp)
+        return "새 공고가 없다는 안내 메일을 보냈습니다."
 
     spec, warning = load_spec(folder), ""
     table = settings.get("SPEC_FILE")
