@@ -47,7 +47,7 @@ gmail 또는 naver 계정과 앱 비밀번호를 사용합니다. `MAIL_TO`를 �
 
 ## PC 없이 매일 받기 (GitHub Actions)
 
-`.github/workflows/job-mail.yml`이 매일 한국시간 08:47쯤 잡알리오 공고를 읽어 메일을 보냅니다. GitHub 사정에 따라 늦어질 수 있습니다.
+`.github/workflows/job-mail.yml`이 매일 한국시간 07:17쯤 잡알리오 공고를 읽어 메일을 보냅니다. GitHub 사정에 따라 늦어질 수 있습니다.
 
 1. `.env`를 채운 뒤 `powershell -ExecutionPolicy Bypass -File setup_secrets.ps1`로 Secret을 등록합니다.
 2. 저장소의 Actions 탭에서 `채용공고 메일`을 한 번 실행해 확인합니다.
