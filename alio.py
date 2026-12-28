@@ -1,9 +1,11 @@
 """잡알리오(재정경제부 공공기관 채용정보 API)에서 진행 중인 전산·ICT 공고를 읽어 엑셀로 저장한다.
 
-정규직·무기계약직·채용형 인턴을 하나라도 뽑는 공고만 남긴다.
+정규직·무기계약직·채용형 인턴을 하나라도 뽑는 전산·ICT 공고를 남긴다.
+체험형 인턴은 근무지가 서울·경기·강원·대전이고 직무분야가 일반(사무·금융)이거나 전산·ICT인 공고를 남긴다.
+장애인·취업지원대상자만 뽑는 전형은 뺀다.
 
 사용법
-  python alio.py          위 조건의 전산·ICT 공고만 저장
+  python alio.py          위 조건의 공고만 저장
   python alio.py --all    진행 중인 공고 전부 저장
   python alio.py --raw    첫 번째 공고의 원본 필드 출력 (필드 이름 확인용)
 
@@ -15,6 +17,7 @@ import datetime as dt
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -35,6 +38,13 @@ NCS_KEYWORD = "정보통신"
 TITLE_KEYWORDS = ("전산", "ICT", "정보보안", "정보보호", "정보통신", "소프트웨어", "데이터", "정보화")
 HIRE_TYPES = {"정규직", "무기계약직", "청년인턴(채용형)"}
 REGION_PRIORITY = ("서울", "원주", "대전", "강원")
+INTERN_TYPE = "청년인턴(체험형)"
+INTERN_REGIONS = ("서울", "경기", "강원", "대전")
+GENERAL_FIELDS = ("경영.회계.사무", "금융.보험")
+# 기관명(한국장애인고용공단)에 걸리지 않게 전형을 뜻하는 표현만 찾는다.
+RESTRICTED = re.compile(r"장애인?\s*(제한|전형|청년\s*인턴)|취업지원\s*대상자?\s*제한")
+# 일반전형을 함께 뽑는 공고는 남긴다.
+OPEN_TRACK = re.compile(r"일반\s*전형|일반\s*[·,/및]\s*장애")
 
 # 응답 항목의 필드 이름. 인증키로 실제 응답을 받으면 --raw 로 대조할 것.
 F_ID = "recrutPblntSn"
@@ -135,6 +145,26 @@ def is_wanted_hire(item):
     return any(name.strip() in HIRE_TYPES for name in types)
 
 
+def is_restricted(item):
+    title = str(item.get(F_TITLE) or "")
+    return bool(RESTRICTED.search(title)) and not OPEN_TRACK.search(title)
+
+
+def is_wanted_intern(item):
+    types = [name.strip() for name in str(item.get(F_HIRE) or "").split(",")]
+    regions = str(item.get(F_REGION) or "")
+    fields = str(item.get(F_NCS) or "")
+    return (
+        INTERN_TYPE in types
+        and any(name in regions for name in INTERN_REGIONS)
+        and (any(name in fields for name in GENERAL_FIELDS) or is_ict(item))
+    )
+
+
+def is_wanted(item):
+    return not is_restricted(item) and ((is_ict(item) and is_wanted_hire(item)) or is_wanted_intern(item))
+
+
 def region_rank(item):
     regions = str(item.get(F_REGION) or "")
     for rank, name in enumerate(REGION_PRIORITY):
@@ -192,13 +222,13 @@ def save(items, path, today):
 def to_mail(item):
     return {"id": item.get(F_ID), "company": item.get(F_INST), "title": item.get(F_TITLE),
             "region": item.get(F_REGION), "deadline": parse_date(item.get(F_END)), "url": item.get(F_URL),
-            "field": NCS_KEYWORD if NCS_KEYWORD in str(item.get(F_NCS) or "") else "정보통신 표기 없음 (공고명으로 선정)", "hire": item.get(F_HIRE), "career": item.get(F_CAREER),
+            "field": item.get(F_NCS), "hire": item.get(F_HIRE), "career": item.get(F_CAREER),
             "prefer": item.get(F_PREFER)}
 
 
 def main():
     parser = argparse.ArgumentParser(description="잡알리오 채용공고 수집")
-    parser.add_argument("--all", action="store_true", help="직무·고용형태 필터 없이 전부 저장")
+    parser.add_argument("--all", action="store_true", help="필터 없이 전부 저장")
     parser.add_argument("--raw", action="store_true", help="첫 번째 공고의 원본 필드 출력")
     args = parser.parse_args()
     if sys.stdout is None:
@@ -214,7 +244,7 @@ def main():
             return 0
         items = fetch_all(key)
         check_fields(items)
-        picked = sorted((i for i in items if args.all or (is_ict(i) and is_wanted_hire(i))), key=sort_key)
+        picked = sorted((i for i in items if args.all or is_wanted(i)), key=sort_key)
         save(picked, OUTPUT, dt.date.today())
     except PermissionError:
         print(f"{OUTPUT.name} 파일이 열려 있으면 닫고 다시 실행하세요.", file=sys.stderr)
