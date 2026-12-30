@@ -2,7 +2,7 @@
 
 정규직·무기계약직·채용형 인턴을 하나라도 뽑는 전산·ICT 공고를 남긴다.
 체험형 인턴은 근무지가 서울·경기·강원·대전이고 직무분야가 일반(사무·금융)이거나 전산·ICT인 공고를 남긴다.
-장애인·취업지원대상자만 뽑는 전형은 뺀다.
+장애인·취업지원대상자만 뽑는 전형과 경력직만 뽑는 공고는 뺀다.
 
 사용법
   python alio.py          위 조건의 공고만 저장
@@ -161,8 +161,15 @@ def is_wanted_intern(item):
     )
 
 
+def is_experienced_only(item):
+    # "신입+경력"은 신입도 지원할 수 있으므로 남긴다.
+    return str(item.get(F_CAREER) or "").strip() == "경력"
+
+
 def is_wanted(item):
-    return not is_restricted(item) and ((is_ict(item) and is_wanted_hire(item)) or is_wanted_intern(item))
+    if is_restricted(item) or is_experienced_only(item):
+        return False
+    return ((is_ict(item) and is_wanted_hire(item)) or is_wanted_intern(item))
 
 
 def region_rank(item):
