@@ -5,6 +5,7 @@
   MAIL_APP_PASSWORD  메일 서비스에서 발급한 앱 비밀번호
   MAIL_TO            받는 주소 (비우면 MAIL_ADDRESS)
   SPEC_FILE          자격사항 표가 있는 마크다운 파일 경로 (선택)
+  NOTION_TOKEN, NOTION_DATABASE_ID  지원 추천 문구 (선택, notion.py)
 
 보낸 공고 번호는 seen_<출처>.json 에 적어 두고 다시 보내지 않는다.
 
@@ -21,6 +22,8 @@ import smtplib
 import sys
 from email.message import EmailMessage
 from pathlib import Path
+
+import notion
 
 HERE = Path(__file__).resolve().parent
 SMTP_HOSTS = {"gmail.com": "smtp.gmail.com", "naver.com": "smtp.naver.com"}
@@ -39,7 +42,8 @@ def load_settings():
             name, sep, value = line.partition("=")
             if sep:
                 values[name.strip()] = value.strip().strip("\"'")
-    for name in ("MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO", "MAIL_HOST", "SPEC_FILE"):
+    for name in ("MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO", "MAIL_HOST", "SPEC_FILE",
+                 "NOTION_TOKEN", "NOTION_DATABASE_ID"):
         if os.environ.get(name):
             values[name] = os.environ[name].strip()
     return values
@@ -152,9 +156,11 @@ def notify(source, jobs, today, smtp=smtplib.SMTP_SSL, settings=None, folder=HER
     seen_file = folder / f"seen_{source}.json"
     seen = set(json.loads(seen_file.read_text(encoding="utf-8"))) if seen_file.exists() else set()
     new = [job for job in jobs if str(job["id"]) not in seen]
+    advice, advice_html = notion.section(settings, today)
     if not new:
         notice = "오늘은 새로 올라온 채용공고가 없었습니다."
-        send(settings, f"[공고모아] {source} 오늘 새 공고 없음", notice, f"<p>{notice}</p>", smtp=smtp)
+        send(settings, f"[공고모아] {source} 오늘 새 공고 없음", advice + notice,
+             f"{advice_html}<p>{notice}</p>", smtp=smtp)
         return "새 공고가 없다는 안내 메일을 보냈습니다."
 
     spec, warning = load_spec(folder), ""
@@ -164,7 +170,8 @@ def notify(source, jobs, today, smtp=smtplib.SMTP_SSL, settings=None, folder=HER
             spec += load_table(Path(table))
         else:
             warning = " (SPEC_FILE 을 찾지 못해 자격사항은 반영하지 않았습니다.)"
-    send(settings, *compose(source, new, today, spec), smtp=smtp)
+    subject, text, body_html = compose(source, new, today, spec)
+    send(settings, subject, advice + text, advice_html + body_html, smtp=smtp)
     seen.update(str(job["id"]) for job in new)
     seen_file.write_text(json.dumps(sorted(seen)), encoding="utf-8")
     return f"새 공고 {len(new)}건을 메일로 보냈습니다.{warning}"

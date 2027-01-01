@@ -36,6 +36,8 @@ jobs:
           MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
           SPEC_TABLE: ${{ secrets.SPEC_TABLE }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
         run: |
           if [ -z "$MAIL_ADDRESS" ] || [ -z "$MAIL_APP_PASSWORD" ]; then
             echo "메일 설정 Secret 이 없습니다."; exit 1

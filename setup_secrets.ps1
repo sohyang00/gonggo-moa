@@ -5,7 +5,7 @@ Get-Content "$PSScriptRoot\.env" -Encoding UTF8 | ForEach-Object {
     $name, $value = $_ -split "=", 2
     if ($value) { $values[$name.Trim([char]0xFEFF, " ")] = $value.Trim().Trim('"', "'") }
 }
-foreach ($name in "ALIO_SERVICE_KEY", "MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO") {
+foreach ($name in "ALIO_SERVICE_KEY", "MAIL_ADDRESS", "MAIL_APP_PASSWORD", "MAIL_TO", "NOTION_TOKEN", "NOTION_DATABASE_ID") {
     if ($values[$name]) { gh secret set $name -R $repo --body $values[$name] }
 }
 $spec = $values["SPEC_FILE"]
