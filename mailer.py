@@ -127,12 +127,10 @@ def details(job, spec):
 
 
 def group_by_company(jobs):
-    """기관마다 대표 공고 하나와 나머지 공고를 묶는다. 고졸·제한경쟁 공고는 대표에서 뒤로 민다."""
+    """기관마다 대표 공고 하나와 나머지 공고를 묶는다. 대표는 먼저 나온 공고다."""
     groups = {}
     for job in jobs:
         groups.setdefault(str(job["company"]), []).append(job)
-    for group in groups.values():
-        group.sort(key=lambda job: any(word in str(job["title"]) for word in ("고졸", "제한경쟁")))
     return [(group[0], group[1:]) for group in groups.values()]
 
 

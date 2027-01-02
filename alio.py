@@ -2,7 +2,7 @@
 
 정규직·무기계약직·채용형 인턴을 하나라도 뽑는 전산·ICT 공고를 남긴다.
 체험형 인턴은 근무지가 서울·경기·강원·대전이고 직무분야가 일반(사무·금융)이거나 전산·ICT인 공고를 남긴다.
-장애인·취업지원대상자만 뽑는 전형과 경력직만 뽑는 공고는 뺀다.
+장애인·취업지원대상자만 뽑는 전형, 고졸 채용, 제한경쟁, 경력직만 뽑는 공고는 뺀다.
 
 사용법
   python alio.py          위 조건의 공고만 저장
@@ -45,6 +45,9 @@ GENERAL_FIELDS = ("경영.회계.사무", "금융.보험")
 RESTRICTED = re.compile(r"장애인?\s*(제한|전형|청년\s*인턴)|취업지원\s*대상자?\s*제한")
 # 일반전형을 함께 뽑는 공고는 남긴다.
 OPEN_TRACK = re.compile(r"일반\s*전형|일반\s*[·,/및]\s*장애")
+
+NOT_ELIGIBLE = re.compile(r"고졸|고등학교\s*졸업|제한\s*(경쟁|채용)")
+ALSO_OPEN = re.compile(r"대졸|공개\s*경쟁")
 
 # 응답 항목의 필드 이름. 인증키로 실제 응답을 받으면 --raw 로 대조할 것.
 F_ID = "recrutPblntSn"
@@ -161,13 +164,19 @@ def is_wanted_intern(item):
     )
 
 
+def is_not_eligible(item):
+    # 대졸 지원자가 낼 수 없는 고졸 채용과 제한경쟁. 대졸·일반전형·공개경쟁을 함께 뽑으면 남긴다.
+    title = str(item.get(F_TITLE) or "")
+    return bool(NOT_ELIGIBLE.search(title)) and not (OPEN_TRACK.search(title) or ALSO_OPEN.search(title))
+
+
 def is_experienced_only(item):
     # "신입+경력"은 신입도 지원할 수 있으므로 남긴다.
     return str(item.get(F_CAREER) or "").strip() == "경력"
 
 
 def is_wanted(item):
-    if is_restricted(item) or is_experienced_only(item):
+    if is_restricted(item) or is_not_eligible(item) or is_experienced_only(item):
         return False
     return ((is_ict(item) and is_wanted_hire(item)) or is_wanted_intern(item))
 
