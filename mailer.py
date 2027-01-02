@@ -126,13 +126,26 @@ def details(job, spec):
     return rows
 
 
+def group_by_company(jobs):
+    """기관마다 대표 공고 하나와 나머지 공고를 묶는다. 고졸·제한경쟁 공고는 대표에서 뒤로 민다."""
+    groups = {}
+    for job in jobs:
+        groups.setdefault(str(job["company"]), []).append(job)
+    for group in groups.values():
+        group.sort(key=lambda job: any(word in str(job["title"]) for word in ("고졸", "제한경쟁")))
+    return [(group[0], group[1:]) for group in groups.values()]
+
+
 def compose(source, jobs, today, spec=()):
     # 우대조건이 많이 겹치는 공고를 앞에 둔다. 개수가 같으면 원래 순서를 유지한다.
     jobs = sorted(jobs, key=lambda job: -len(matched(job, spec)))
     lines, blocks = [], []
-    for job in jobs:
+    groups = group_by_company(jobs)
+    for job, others in groups:
         when, url = describe(job, today), str(job.get("url") or "")
         rows = details(job, spec)
+        if others:
+            rows.append(("같은 기관", f"새 공고 {len(others)}건 더 있음"))
         extra = "".join(f"{label}: {value}\n" for label, value in rows)
         lines.append(f"[{when}] {job['company']} - {job['title']} ({job.get('region') or ''})\n{extra}{url}")
         extra_html = "".join(f"<br>{label}: {html.escape(value)}" for label, value in rows)
@@ -143,7 +156,7 @@ def compose(source, jobs, today, spec=()):
             f"<p><b>{html.escape(str(job['company']))}</b> · {html.escape(when)}<br>{title}<br>"
             f"<span style='color:#666'>{html.escape(str(job.get('region') or ''))}{extra_html}</span></p>"
         )
-    subject = f"[공고모아] {source} 새 공고 {len(jobs)}건"
+    subject = f"[공고모아] {source} 새 공고 {len(groups)}곳"
     return subject, "\n\n".join(lines), "".join(blocks)
 
 
